@@ -139,10 +139,8 @@ func (c *Client) GetAssignmentDetail(kjkey, seq string) (*AssignmentDetail, erro
 		detail.Title = cleanHTML(m[1])
 	}
 
-	// 본문
-	if m := regexp.MustCompile(`(?s)class="editor_content[^"]*"[^>]*>(.*?)</div>`).FindStringSubmatch(html); m != nil {
-		detail.Body = cleanHTML(m[1])
-	}
+	// 본문은 HTML 파서로 editor_content 요소를 찾아 추출한다.
+	detail.Body = editorContentText(html)
 
 	// 메타정보 (th/td 테이블)
 	reMeta := regexp.MustCompile(`(?s)<th[^>]*>(.*?)</th>\s*<td[^>]*>(.*?)</td>`)

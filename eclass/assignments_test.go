@@ -33,3 +33,44 @@ func TestParseSubmissionInfoNotSubmitted(t *testing.T) {
 		t.Fatalf("시각 칸 없음: status=%q at=%q submitted=%v", status, at, submitted)
 	}
 }
+
+func TestAssignmentEditorContentNested(t *testing.T) {
+	page := `<td><div class="editor_content">1. 실험 목적<div class="row">4-input 회로<div>세부 내용</div></div>2. 결과</div><div id="tbody_file"></div></td>`
+	got := editorContentText(page)
+	want := "1. 실험 목적\n4-input 회로\n세부 내용\n2. 결과"
+	if got != want {
+		t.Fatalf("got  %q\nwant %q", got, want)
+	}
+}
+
+func TestAssignmentEditorContentKeepsAllNumberedItems(t *testing.T) {
+	page := `<td><div class="editor_content"><div>1. De Morgan의 정리에 대해 조사하시오.</div><div>2. 논리회로의 간소화에 대해 조사하시오(예시 포함).</div><div>3. 카르노 맵에 대해 조사하시오(예시 포함).</div><div>4. Quine-McCluskey 최소화 알고리즘에 대해 조사하시오.</div><div>5. 기타이론.</div></div><div id="tbody_file"></div></td>`
+	got := editorContentText(page)
+	want := "1. De Morgan의 정리에 대해 조사하시오.\n2. 논리회로의 간소화에 대해 조사하시오(예시 포함).\n3. 카르노 맵에 대해 조사하시오(예시 포함).\n4. Quine-McCluskey 최소화 알고리즘에 대해 조사하시오.\n5. 기타이론."
+	if got != want {
+		t.Fatalf("got  %q\nwant %q", got, want)
+	}
+}
+
+func TestAssignmentEditorContentWithOtherClasses(t *testing.T) {
+	page := `<div class="foo editor_content bar">본문<br>계속</div>`
+	got := editorContentText(page)
+	if got != "본문\n계속" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestAssignmentEditorContentMissing(t *testing.T) {
+	if got := editorContentText(`<p>본문 없음</p>`); got != "" {
+		t.Fatalf("없는 본문 = %q", got)
+	}
+}
+
+func TestAssignmentEditorContentNBSPAndBreaks(t *testing.T) {
+	page := `<div class="editor_content">1. RS 플립-플롭에 대해서 조사하시오.&nbsp;&nbsp;<br>2. JK 플립-플롭에 대해서 조사하시오.</div>`
+	got := editorContentText(page)
+	want := "1. RS 플립-플롭에 대해서 조사하시오.\n2. JK 플립-플롭에 대해서 조사하시오."
+	if got != want {
+		t.Fatalf("got  %q\nwant %q", got, want)
+	}
+}

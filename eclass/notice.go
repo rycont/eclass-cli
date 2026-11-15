@@ -148,7 +148,7 @@ func (c *Client) GetNoticeContent(seq string) (*NoticeContent, error) {
 		Title:  get(reTitle),
 		Author: get(reAuthor),
 		Date:   get(reDate),
-		Body:   cleanHTML(innerHTML(html, `<div class="editor_content">`)),
+		Body:   editorContentText(html),
 		Files:  files,
 	}, nil
 }
