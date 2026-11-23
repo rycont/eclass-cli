@@ -57,6 +57,7 @@ type Action struct {
 
 	params [][2]string // 비어 있으면 {Id}만 보낸다
 	ucf    [][2]string
+	ref    string // row-specific ref; ordinary actions use Event:ID
 }
 
 func (a Action) eventParams() [][2]string {
@@ -66,7 +67,14 @@ func (a Action) eventParams() [][2]string {
 	return [][2]string{{"Id", a.ID}}
 }
 
-func (a Action) MarshalJSON() ([]byte, error) { return marshalAction(a.Label, a.Event+":"+a.ID) }
+func (a Action) actionRef() string {
+	if a.ref != "" {
+		return a.ref
+	}
+	return a.Event + ":" + a.ID
+}
+
+func (a Action) MarshalJSON() ([]byte, error) { return marshalAction(a.Label, a.actionRef()) }
 
 type Page struct {
 	Fields  map[string]string `json:"fields"`
@@ -91,6 +99,7 @@ func Render(doc string) (*Page, error) {
 	index(root, byID)
 	labels := collectLabels(root)
 	p.Actions = collectActions(root, byID, labels)
+	p.Actions = append(p.Actions, collectRowSelections(root)...)
 	p.Inputs = collectInputs(root, byID, labels)
 	p.Fields = collectFields(root, byID)
 	p.Links = collectLinks(root)
@@ -323,7 +332,11 @@ func readGrid(grid *html.Node) Grid {
 					g.Header = cells
 				} else if !header {
 					g.Rows = append(g.Rows, cells)
-					g.RowActions = append(g.RowActions, rowRefs(n))
+					refs := rowRefs(n)
+					if a, ok := rowSelection(grid, n, len(g.Rows)); ok {
+						refs = append(refs, a.actionRef())
+					}
+					g.RowActions = append(g.RowActions, refs)
 				}
 			}
 		}
@@ -472,8 +485,11 @@ func (p *Page) Action(q string) (Action, error) {
 	event, id, narrowed := strings.Cut(q, ":")
 	var exact, hits []Action
 	for _, a := range p.Actions {
+		if a.actionRef() == q {
+			return a, nil
+		}
 		if narrowed {
-			if a.Event == event && a.ID == id {
+			if a.ref == "" && a.Event == event && a.ID == id {
 				return a, nil
 			}
 			continue
@@ -503,9 +519,9 @@ func actionList(as []Action) string {
 	var out []string
 	for _, a := range as {
 		if a.Label != "" {
-			out = append(out, fmt.Sprintf("%s[%s:%s]", a.Label, a.Event, a.ID))
+			out = append(out, fmt.Sprintf("%s[%s]", a.Label, a.actionRef()))
 		} else {
-			out = append(out, a.Event+":"+a.ID)
+			out = append(out, a.actionRef())
 		}
 	}
 	return strings.Join(out, " / ")
