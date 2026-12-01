@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -12,7 +11,7 @@ import (
 	"github.com/rycont/eclass-cli/eclass"
 )
 
-// .eclassrc는 이 디렉터리가 어느 강좌의 작업 공간인지 표시한다. git의 .git처럼
+// .eclassrc는 이 디렉터리가 어느 강좌의 작업 공간인지 표시한다. 마치 .git처럼
 // 이게 없는 곳에서는 sync를 거부한다 — 아무 데서나 디렉터리를 만들지 않기 위해.
 const rcName = ".eclassrc"
 
@@ -53,15 +52,6 @@ func cmdInit(c *eclass.Client, kjkey string) {
 		fatal(err)
 	}
 
-	// 원격이 바뀔 때마다 sync가 덮어쓰므로, 히스토리는 git에 맡긴다.
-	// 파일을 버전별로 쌓는 대신 `git diff`로 무엇이 바뀌었는지 본다.
-	cwd, _ := os.Getwd()
-	if err := gitInit(cwd); err != nil {
-		fatal(err)
-	}
-	if _, err := git(cwd, "add", "--", rcName); err == nil {
-		_, _ = git(cwd, "commit", "-q", "-m", "init: "+rc.Name, "--", rcName)
-	}
 	out(map[string]any{"kjkey": rc.KJKEY, "name": rc.Name, "year": rc.Year, "term": rc.Term, "ok": true})
 }
 
@@ -294,11 +284,6 @@ func cmdSync(c *eclass.Client) {
 	if err != nil {
 		fatal(err)
 	}
-	committed, err := stashWork(root)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "warning: %v\n", err)
-	}
-
 	if err := c.EnterAnyCourse(rc.KJKEY); err != nil {
 		fatal(err)
 	}
@@ -312,12 +297,8 @@ func cmdSync(c *eclass.Client) {
 		courseReadme(rc, notices, assignments, weeks))
 
 	s.save()
-	if err := s.commit(); err != nil {
-		fmt.Fprintf(os.Stderr, "warning: %v\n", err)
-	}
 	out(map[string]any{"course": rc.Name, "kjkey": rc.KJKEY,
-		"downloaded": s.Downloaded, "updated": s.Updated, "skipped": s.Skipped,
-		"committed_work": committed})
+		"downloaded": s.Downloaded, "updated": s.Updated, "skipped": s.Skipped})
 }
 
 // 공지는 하나의 글이므로 번들 디렉터리에 content.md 하나와 첨부를 넣는다.
@@ -516,89 +497,4 @@ func courseReadme(rc *courseRC, notices []eclass.Notice, assignments []eclass.As
 		b += fmt.Sprintf("- [%s](%s/)\n", w, materialDir(w))
 	}
 	return b
-}
-
-// sync 결과는 자동으로 커밋한다. 다만 sync가 쓴 경로만 스테이징한다 —
-// 같은 저장소에 사용자의 과제 코드가 있으므로 `git add -A`를 하면
-// 남의 작업을 제 커밋에 쓸어담게 된다.
-func git(root string, args ...string) (string, error) {
-	cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
-	var out, errBuf strings.Builder
-	cmd.Stdout, cmd.Stderr = &out, &errBuf
-	if err := cmd.Run(); err != nil {
-		return out.String(), fmt.Errorf("git %s: %s", strings.Join(args, " "),
-			strings.TrimSpace(errBuf.String()))
-	}
-	return out.String(), nil
-}
-
-func gitInit(root string) error {
-	if _, err := os.Stat(filepath.Join(root, ".git")); err == nil {
-		return nil
-	}
-	_, err := git(root, "init", "-q")
-	return err
-}
-
-func (s *syncStat) commit() error {
-	paths := append(append([]string{}, s.Downloaded...), s.Updated...)
-	if len(paths) == 0 {
-		return nil
-	}
-	paths = append(paths, filepath.Join(s.root, stateName))
-
-	rel := make([]string, 0, len(paths))
-	for _, p := range paths {
-		if r, err := filepath.Rel(s.root, p); err == nil {
-			rel = append(rel, r)
-		}
-	}
-
-	if _, err := git(s.root, append([]string{"add", "--"}, rel...)...); err != nil {
-		return err
-	}
-	// 스테이징된 게 없으면 (내용이 그대로면) 빈 커밋을 만들지 않는다.
-	if _, err := git(s.root, "diff", "--cached", "--quiet", "--"); err == nil {
-		return nil
-	}
-
-	msg := fmt.Sprintf("sync: 새로 %d, 갱신 %d\n\n", len(s.Downloaded), len(s.Updated))
-	for _, p := range s.Downloaded {
-		r, _ := filepath.Rel(s.root, p)
-		msg += "새로: " + r + "\n"
-	}
-	for _, p := range s.Updated {
-		r, _ := filepath.Rel(s.root, p)
-		msg += "갱신: " + r + "\n"
-	}
-	_, err := git(s.root, append([]string{"commit", "-q", "-m", msg, "--"}, rel...)...)
-	return err
-}
-
-// sync 전에 작업 공간이 더러우면 먼저 통째로 커밋해 둔다. 강좌 저장소는
-// 큐레이팅된 히스토리가 아니라 작업 일지라, 과제 코드가 커밋 안 된 채로
-// 남아 있는 것보다 자동 저장이 낫다. 다만 sync 커밋과는 분리한다.
-func stashWork(root string) (bool, error) {
-	// 머지·리베이스·체리픽 도중에는 사용자가 인덱스를 의도적으로 구성 중이다.
-	for _, marker := range []string{"MERGE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD"} {
-		if _, err := os.Stat(filepath.Join(root, ".git", marker)); err == nil {
-			return false, fmt.Errorf("git 작업이 진행 중이라 자동 커밋을 건너뜁니다 (%s)", marker)
-		}
-	}
-
-	status, err := git(root, "status", "--porcelain")
-	if err != nil {
-		return false, err
-	}
-	if strings.TrimSpace(status) == "" {
-		return false, nil
-	}
-
-	if _, err := git(root, "add", "-A"); err != nil {
-		return false, err
-	}
-	if _, err := git(root, "commit", "-q", "-m", "wip: sync 전 자동 저장"); err != nil {
-		return false, err
-	}
-	return true, nil
 }

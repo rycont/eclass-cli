@@ -43,7 +43,7 @@ printf "SAINT_ID\nPASSWORD\n" | eclass login
 
 ```bash
 mkdir 알설분 && cd 알설분
-eclass init A202631011440101     # cwd를 강좌 작업 공간으로 (git init 포함)
+eclass init A202631011440101     # cwd를 강좌 작업 공간으로
 eclass sync                      # 공지·강의자료·과제 내려받기
 ```
 
@@ -65,8 +65,7 @@ README.md                                 과제·공지·강의자료 전체 �
 
 - **`sync`는 `.eclassrc`가 있는 곳에서만 동작한다.** 없으면 `eclass init`부터
 - `material/` 밖과 사용자가 만든 파일은 sync가 절대 건드리지 않는다
-- 자동 커밋된다. sync 전에 더러우면 `wip:` 커밋으로 먼저 저장하고,
-  sync 결과는 별도 커밋. 무엇이 바뀌었는지는 `git log` / `git diff`로 본다
+- git은 건드리지 않는다 (init·커밋 없음)
 - 이미 받은 파일은 건너뛴다. 같은 이름으로 새 버전이 올라오면 다시 받는다
 
 **언제 쓰나**: 사용자가 그 강좌로 계속 작업할 때(과제 하기, 자료 훑기)는
