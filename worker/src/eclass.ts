@@ -5,7 +5,7 @@ import { writeShim } from "./write-shim";
 
 type KV = {
   get(key: string): Promise<string | null>;
-  put(key: string, value: string): Promise<void>;
+  put(key: string, value: string, opts?: { expirationTtl?: number }): Promise<void>;
   delete(key: string): Promise<void>;
 };
 

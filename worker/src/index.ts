@@ -1,5 +1,4 @@
 import { Hono } from "hono";
-import { bearerAuth } from "hono/bearer-auth";
 import { StreamableHTTPTransport } from "@hono/mcp";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import {
@@ -8,6 +7,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { runEclass, type Env } from "./eclass";
 import toolsSpec from "./tools.json";
+import { oauth, validAccessToken, wwwAuthenticate, type OEnv } from "./oauth";
 
 // 도구 정의의 원본은 Go 쪽(mcp.go)이다. build.sh가 `eclass mcp spec` 출력을
 // src/tools.json으로 만들어 넣는다 — CLI(`eclass mcp`)와 Worker가 같은
@@ -70,16 +70,33 @@ function server(env: Env) {
   return s;
 }
 
-const app = new Hono<{ Bindings: Env }>();
+const app = new Hono<{ Bindings: OEnv }>();
 
-// 클라이언트별로 토큰을 나눠 담는다: 기본 MCP_TOKEN + 용도별 MCP_TOKEN_* 시크릿.
-app.use("/mcp", (c, next) =>
-  bearerAuth({
-    token: [c.env.MCP_TOKEN, c.env.MCP_TOKEN_DANIEL, c.env.MCP_TOKEN_RAKAZO].filter(
+// OAuth 2.1 (Gemini 커넥터용): metadata, /register(DCR), /authorize, /token
+app.route("/", oauth);
+
+// 인증: 고정 토큰(MCP_TOKEN, MCP_TOKEN_*) 또는 OAuth로 발급된 access token.
+async function digest(s: string) {
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
+}
+async function sameToken(a: string, b: string) {
+  const [x, y] = await Promise.all([digest(a), digest(b)]);
+  let d = 0;
+  for (let i = 0; i < x.length; i++) d |= x[i] ^ y[i];
+  return d === 0;
+}
+app.use("/mcp", async (c, next) => {
+  const h = c.req.header("authorization") ?? "";
+  const tok = h.startsWith("Bearer ") ? h.slice(7).trim() : "";
+  if (tok) {
+    const statics = [c.env.MCP_TOKEN, c.env.MCP_TOKEN_DANIEL, c.env.MCP_TOKEN_RAKAZO].filter(
       (t): t is string => Boolean(t),
-    ),
-  })(c as never, next),
-);
+    );
+    for (const t of statics) if (await sameToken(tok, t)) return next();
+    if (await validAccessToken(c.env, tok)) return next();
+  }
+  return c.text("Unauthorized", 401, { "WWW-Authenticate": wwwAuthenticate(c.req.url) });
+});
 
 app.all("/mcp", async (c) => {
   const transport = new StreamableHTTPTransport();
